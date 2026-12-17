@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#15170f">
+<meta name="description" content="Studio UGC + PUB : photos UGC et publicités statiques prêtes à poster. Modèles IA, produits, textes et packs.">
+<title>Studio UGC + Pub — des photos qui vendent</title>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="UGC + PUB">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="brand">
+      <span class="brand-mark">UGC<span class="plus">+</span>PUB</span>
+      <span class="brand-sub">des photos qui vendent</span>
+    </div>
+
+    <nav class="main-nav" aria-label="Navigation principale">
+      <button class="tab-btn active" data-tab="studio">Studio</button>
+      <button class="tab-btn" data-tab="models">Modèles</button>
+      <button class="tab-btn" data-tab="products">Produits</button>
+      <button class="tab-btn" data-tab="packs">Packs</button>
+      <button class="tab-btn" data-tab="library">Livrables</button>
+      <button class="tab-btn" data-tab="sell">Vendre</button>
+    </nav>
+
+    <div class="mast-actions">
+      <button class="key-btn" data-action="open-keys" title="Gérer les clés API Agnes">Clés API <span id="keyBadge">0</span></button>
+      <button class="icon-btn" data-action="open-settings" title="Réglages" aria-label="Réglages">⚙</button>
+    </div>
+  </div>
+</header>
+
+<main class="app">
+
+  <!-- ============================== STUDIO ============================== -->
+  <section class="tab-panel active" id="tab-studio" aria-label="Studio">
+    <div class="studio-layout">
+      <aside class="controls" aria-label="Réglages de génération">
+
+        <div class="notice hidden" id="keyWarning">
+          <strong>Première étape :</strong> ajoute une clé API Agnes pour que le studio puisse générer les photos et analyser les visages.
+          <button class="btn btn-dark btn-sm" data-action="open-keys">Ajouter ma clé</button>
+        </div>
+
+        <section class="control-block">
+          <div class="control-head">
+            <span class="step-num">1</span>
+            <h2>Le modèle</h2>
+            <button class="link-btn" data-action="go-models">Créer / gérer</button>
+          </div>
+          <div class="chips" id="modelChips"></div>
+        </section>
+
+        <section class="control-block">
+          <div class="control-head">
+            <span class="step-num">2</span>
+            <h2>Le produit</h2>
+            <button class="link-btn" data-action="go-products">Créer / gérer</button>
+          </div>
+          <div class="chips" id="productChips"></div>
+        </section>
+
+        <section class="control-block">
+          <div class="control-head">
+            <span class="step-num">3</span>
+            <h2>Le format</h2>
+            <button class="link-btn" data-action="open-format-picker">Changer</button>
+          </div>
+          <div id="formatBox" class="format-current"></div>
+          <div id="formatCaution" class="caution hidden"></div>
+        </section>
+
+        <section class="control-block">
+          <div class="control-head">
+            <span class="step-num">4</span>
+            <h2>Générer</h2>
+          </div>
+          <div class="field-grid three">
+            <label class="field"><span>Photos</span><input type="number" id="countInput" min="1" max="20" value="2" inputmode="numeric"></label>
+            <label class="field"><span>Format</span>
+              <select id="ratioSelect">
+                <option value="9:16">9:16 · Reels / TikTok / Story</option>
+                <option value="3:4">3:4 · Post portrait</option>
+                <option value="1:1">1:1 · Carré</option>
+                <option value="2:3">2:3 · Portrait haut</option>
+                <option value="16:9">16:9 · Paysage</option>
+                <option value="4:3">4:3 · Paysage doux</option>
+                <option value="3:2">3:2 · Photo</option>
+                <option value="21:9">21:9 · Bannière large</option>
+              </select>
+            </label>
+            <label class="field"><span>Qualité</span>
+              <select id="qualitySelect">
+                <option value="1K">1K · rapide</option>
+                <option value="2K">2K · qualité pub</option>
+              </select>
+            </label>
+          </div>
+          <button class="btn btn-primary btn-generate" id="generateBtn" data-action="generate">Générer 2 photos</button>
+          <p class="hint" id="costHint"></p>
+        </section>
+
+        <section class="control-block">
+          <div class="control-head">
+            <span class="step-num">5</span>
+            <h2>Le brief</h2>
+          </div>
+          <div class="field-grid two">
+            <label class="field"><span>Marque</span><input type="text" id="briefBrand" placeholder="sinon, celle du produit" autocomplete="off"></label>
+            <label class="field"><span>Prix / offre</span><input type="text" id="briefOffer" placeholder="ex. 24,90 € · -20 %" autocomplete="off"></label>
+            <label class="field"><span>Public cible</span><input type="text" id="briefAudience" placeholder="ex. femmes 25-40" autocomplete="off"></label>
+            <label class="field"><span>Ton</span>
+              <select id="briefTone">
+                <option value="naturel">Naturel / UGC</option>
+                <option value="chaleureux">Chaleureux</option>
+                <option value="fun">Fun / décalé</option>
+                <option value="premium">Premium</option>
+                <option value="direct">Direct / promo</option>
+                <option value="expert">Expert / rassurant</option>
+              </select>
+            </label>
+            <label class="field"><span>Plateforme</span>
+              <select id="briefPlatform">
+                <option value="Instagram">Instagram</option>
+                <option value="TikTok">TikTok</option>
+                <option value="Facebook / Meta Ads">Facebook / Meta Ads</option>
+                <option value="YouTube">YouTube</option>
+              </select>
+            </label>
+          </div>
+          <label class="field"><span>Direction libre <em>— optionnel</em></span>
+            <textarea id="briefNotes" rows="2" placeholder="ex. ambiance été, décor bois clair, éviter le bleu, produit à la main…"></textarea>
+          </label>
+          <p class="hint">Le brief sert aux textes de pub et au ton des images. Laisse un champ vide pour utiliser les infos du produit sélectionné.</p>
+        </section>
+
+      </aside>
+
+      <div class="studio-main">
+        <section class="stage" aria-label="Résultats">
+          <div class="stage-head">
+            <div>
+              <h1 class="stage-title">Planche de production</h1>
+              <p class="stage-count" id="stageCount">Aucun visuel pour l’instant</p>
+            </div>
+            <div class="stage-actions">
+              <button class="btn-stage hidden" id="stopBtn" data-action="stop-generation">Arrêter</button>
+              <button class="btn-stage hidden" id="saveAllBtn" data-action="save-all">Tout sauver</button>
+              <button class="btn-stage hidden" id="zipBtn" data-action="zip-results">Télécharger (ZIP)</button>
+              <button class="btn-stage hidden" id="clearResultsBtn" data-action="clear-results">Vider</button>
+            </div>
+          </div>
+
+          <div class="empty-state" id="emptyState"></div>
+          <div class="contact-sheet" id="resultsGrid"></div>
+        </section>
+
+        <section class="copy-panel" aria-label="Textes de la publicité">
+          <div class="copy-head">
+            <div>
+              <h2>Textes de la pub</h2>
+              <p>Accroches, légendes, titre, CTA et hashtags — écrits pour la marque, le produit et l’offre.</p>
+            </div>
+            <button class="btn btn-dark btn-sm" id="copyPanelBtn" data-action="gen-copy">Écrire les textes</button>
+          </div>
+          <div id="copyBody"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== MODÈLES ============================== -->
+  <section class="tab-panel" id="tab-models" aria-label="Modèles">
+    <div class="page-head">
+      <h1 class="page-title">Modèles</h1>
+      <p class="page-sub">Un modèle, c’est un visage verrouillé. Le studio le réutilise sur toutes tes photos : selfie, miroir, pub, témoignage. Crée-le depuis une photo ou laisse l’IA l’inventer.</p>
+    </div>
+
+    <div class="page-grid">
+      <section class="create-panel">
+        <h2 class="panel-title">Créer un modèle</h2>
+        <label class="field"><span>Nom du modèle</span>
+          <input type="text" id="modelName" placeholder="ex. Léa — lifestyle" autocomplete="off">
+        </label>
+
+        <div class="seg" role="group" aria-label="Mode de création">
+          <button class="seg-btn active" data-action="model-mode" data-mode="photo">📷 Depuis une photo</button>
+          <button class="seg-btn" data-action="model-mode" data-mode="desc">✍️ Depuis une description</button>
+        </div>
+
+        <div id="modelPhotoPanel">
+          <label class="drop" id="modelDrop">
+            <input type="file" accept="image/*" id="modelPhotoInput">
+            <span class="drop-icon">+</span>
+            <span class="drop-title">Choisir une photo de visage</span>
+            <span class="drop-sub">Photo nette, visage bien visible. JPG ou PNG.</span>
+          </label>
+          <div class="preview hidden" id="modelPhotoPreview">
+            <img id="modelPhotoPreviewImg" alt="Aperçu du modèle">
+            <button class="link-btn" data-action="clear-model-photo">Retirer la photo</button>
+          </div>
+        </div>
+
+        <div id="modelDescPanel" class="hidden">
+          <label class="field"><span>Description du modèle</span>
+            <textarea id="modelDesc" rows="4" placeholder="ex. femme d’environ 32 ans, cheveux bruns mi-longs, peau claire, sourire naturel, allure sportive et simple"></textarea>
+          </label>
+          <p class="hint">L’IA écrit une fiche d’identité précise, puis génère un portrait de référence. Ce visage sert ensuite à toutes les créations.</p>
+        </div>
+
+        <button class="btn btn-primary" id="createModelBtn" data-action="create-model">Créer le modèle</button>
+        <div class="form-status" id="modelFormStatus"></div>
+        <p class="legal-note">Utilise uniquement des visages que tu as le droit d’utiliser : toi, un modèle avec autorisation, ou une personne générée par IA.</p>
+      </section>
+
+      <section class="assets-panel">
+        <div class="assets-head">
+          <h2 class="panel-title">Tes modèles</h2>
+          <span class="count-badge" id="modelsCount">0</span>
+        </div>
+        <div class="asset-grid" id="modelsGrid"></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ============================== PRODUITS ============================== -->
+  <section class="tab-panel" id="tab-products" aria-label="Produits">
+    <div class="page-head">
+      <h1 class="page-title">Produits</h1>
+      <p class="page-sub">Ajoute une photo produit nette : le studio reproduit le même emballage, la même étiquette et les mêmes couleurs sur tous les visuels. Sans photo, il travaille à partir de ta description.</p>
+    </div>
+
+    <div class="page-grid">
+      <section class="create-panel">
+        <h2 class="panel-title">Créer un produit</h2>
+        <label class="field"><span>Nom du produit *</span>
+          <input type="text" id="productName" placeholder="ex. Gel nettoyant doux" autocomplete="off">
+        </label>
+        <div class="field-grid two">
+          <label class="field"><span>Marque</span><input type="text" id="productBrand" placeholder="ex. Nom de ta marque" autocomplete="off"></label>
+          <label class="field"><span>Prix / offre</span><input type="text" id="productOffer" placeholder="ex. 24,90 € · -20 %" autocomplete="off"></label>
+          <label class="field"><span>Public cible</span><input type="text" id="productAudience" placeholder="ex. peau sensible, 20-35 ans" autocomplete="off"></label>
+          <label class="field"><span>Ton</span>
+            <select id="productTone">
+              <option value="naturel">Naturel / UGC</option>
+              <option value="chaleureux">Chaleureux</option>
+              <option value="fun">Fun / décalé</option>
+              <option value="premium">Premium</option>
+              <option value="direct">Direct / promo</option>
+              <option value="expert">Expert / rassurant</option>
+            </select>
+          </label>
+        </div>
+        <label class="field"><span>Description / détails importants</span>
+          <textarea id="productDetails" rows="2" placeholder="ex. tube blanc 200 ml, capuchon bleu, promesse : nettoie sans dessécher, sans parfum"></textarea>
+        </label>
+
+        <label class="drop">
+          <input type="file" accept="image/*" id="productPhotoInput">
+          <span class="drop-icon">+</span>
+          <span class="drop-title">Photo du produit (recommandé)</span>
+          <span class="drop-sub">Fond neutre, produit entier, étiquette lisible.</span>
+        </label>
+        <div class="preview hidden" id="productPhotoPreview">
+          <img id="productPhotoPreviewImg" alt="Aperçu du produit">
+          <button class="link-btn" data-action="clear-product-photo">Retirer la photo</button>
+        </div>
+
+        <button class="btn btn-primary" id="createProductBtn" data-action="create-product">Enregistrer le produit</button>
+        <div class="form-status" id="productFormStatus"></div>
+      </section>
+
+      <section class="assets-panel">
+        <div class="assets-head">
+          <h2 class="panel-title">Tes produits</h2>
+          <span class="count-badge" id="productsCount">0</span>
+        </div>
+        <div class="asset-grid" id="productsGrid"></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ============================== PACKS ============================== -->
+  <section class="tab-panel" id="tab-packs" aria-label="Packs">
+    <div class="page-head">
+      <h1 class="page-title">Packs prêts à vendre</h1>
+      <p class="page-sub">Un pack, c’est une série complète à livrer ou à tester. Il utilise le modèle, le produit et le brief sélectionnés dans le Studio. Chaque format donne un visuel.</p>
+    </div>
+
+    <div class="packs-bar">
+      <label class="check"><input type="checkbox" id="packCopyChk" checked> Écrire aussi les textes de pub (accroches, légendes, CTA)</label>
+      <span class="packs-selection" id="packsSelection"></span>
+    </div>
+
+    <div class="pack-grid" id="packsGrid"></div>
+  </section>
+
+  <!-- ============================== LIVRABLES ============================== -->
+  <section class="tab-panel" id="tab-library" aria-label="Livrables">
+    <div class="page-head">
+      <h1 class="page-title">Livrables</h1>
+      <p class="page-sub">Les visuels que tu as sauvegardés, prêts à envoyer à un client ou à poster. Télécharge-les à l’unité ou en ZIP.</p>
+    </div>
+
+    <div class="library-bar">
+      <span class="packs-selection" id="libraryCount">0 visuel</span>
+      <div class="library-actions">
+        <button class="btn btn-ghost btn-sm" data-action="download-library">Tout télécharger (ZIP)</button>
+        <button class="btn btn-ghost btn-sm danger" data-action="clear-library">Vider la bibliothèque</button>
+      </div>
+    </div>
+
+    <div class="asset-grid library-grid" id="libraryGrid"></div>
+    <div class="empty-note" id="libraryEmpty"></div>
+  </section>
+
+  <!-- ============================== VENDRE ============================== -->
+  <section class="tab-panel" id="tab-sell" aria-label="Vendre">
+    <div class="page-head">
+      <h1 class="page-title">Vendre</h1>
+      <p class="page-sub">Transforme les visuels en revenus : des offres simples à proposer aux marques, les messages pour les contacter et une checklist avant de publier. Les prix sont des exemples, à adapter à ton marché.</p>
+    </div>
+
+    <section class="sell-section">
+      <h2 class="section-title">Offres prêtes à proposer</h2>
+      <div class="offers-grid" id="offersGrid"></div>
+    </section>
+
+    <section class="sell-section">
+      <h2 class="section-title">Message pour contacter une marque</h2>
+      <div class="pitch-grid">
+        <article class="pitch-card">
+          <div class="pitch-head"><h3>DM Instagram / TikTok</h3><button class="btn btn-ghost btn-sm" data-action="copy-pitch" data-which="dm">Copier</button></div>
+          <pre class="pitch-text" id="pitchDM"></pre>
+        </article>
+        <article class="pitch-card">
+          <div class="pitch-head"><h3>E-mail</h3><button class="btn btn-ghost btn-sm" data-action="copy-pitch" data-which="email">Copier</button></div>
+          <pre class="pitch-text" id="pitchEmail"></pre>
+        </article>
+      </div>
+    </section>
+
+    <section class="sell-section">
+      <h2 class="section-title">Avant de publier ou de livrer</h2>
+      <ul class="checklist" id="checklist"></ul>
+      <p class="legal-note" id="whiteLabelNote"></p>
+    </section>
+  </section>
+
+</main>
+
+<footer class="site-foot">
+  <span>Studio UGC + Pub · tes données restent dans ce navigateur.</span>
+  <button class="link-btn" data-action="open-log">Journal technique</button>
+</footer>
+
+<div id="modalRoot"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="status-bar" id="statusBar" role="status" aria-live="polite">
+  <span class="spinner"></span>
+  <div class="status-texts">
+    <span id="statusText">Préparation…</span>
+    <span id="statusSub"></span>
+  </div>
+</div>
+
+<script src="formats.js"></script>
+<script src="app.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
