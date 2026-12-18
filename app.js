@@ -1552,13 +1552,14 @@ function hasActiveVideoJob() {
   return state.videoJobs.some(j => ['queued', 'submitting', 'processing'].includes(j.status));
 }
 async function apiVideoCreate(job) {
+  // En mode keyframe, l'API refuse aspect_ratio : le format de la vidéo
+  // suit automatiquement celui de l'image de départ (first_frame).
   const payload = {
     model: job.model || VIDEO_MODEL,
     prompt: sanitize(job.prompt),
     seconds: String(job.seconds),
     mode: 'keyframe',
     size: '720P',
-    aspect_ratio: job.ratio,
     first_frame: job.stillUrl,
     n: 1
   };

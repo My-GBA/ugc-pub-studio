@@ -897,6 +897,7 @@ function videoJobCardHtml(job) {
       '<div class="video-error-text">' + esc(job.error || 'La génération a échoué.') + '</div>' +
       '</div></div>';
     actions = '<div class="video-card-actions">' +
+      (job.stillUrl && job.prompt ? '<button class="btn btn-dark btn-sm" data-action="retry-video-job" data-id="' + esc(job.id) + '">Réessayer</button>' : '') +
       '<button class="btn btn-ghost btn-sm" data-action="copy-video-prompt" data-id="' + esc(job.id) + '">Copier le prompt</button>' +
       '<button class="btn btn-ghost btn-sm danger" data-action="delete-video-job" data-id="' + esc(job.id) + '">Supprimer</button>' +
       '</div>';
@@ -1107,6 +1108,55 @@ async function downloadVideoJob(id) {
       toast('Téléchargement impossible. Ouvre la vidéo depuis son adresse.', 'error', 3500);
     }
   }
+}
+function retryVideoJob(id) {
+  const failed = findVideoJob(id);
+  if (!failed) return;
+  if (['queued', 'submitting', 'processing'].includes(failed.status)) return;
+  if (hasActiveVideoJob()) { toast('Une vidéo est déjà en cours. Attends qu’elle se termine.', 'warn', 3000); return; }
+  if (!failed.stillUrl) { toast('Image de départ introuvable pour cette vidéo. Crée une nouvelle image de départ.', 'error', 3500); return; }
+  if (failed.error && /peut-être été créée|interrompu|interrupted/i.test(failed.error)) {
+    if (!window.confirm('L’erreur précédente est ambiguë : une vidéo a peut-être déjà été créée sur ton compte Agnes. Vérifie avant de relancer. Relancer quand même ?')) return;
+  }
+  const format = FORMAT_BY_ID[failed.formatId] || getVideoFormat();
+  const motion = VIDEO_MOTIONS.find(m => m.id === failed.motionId) || getVideoMotion();
+  const seconds = String(failed.seconds || state.videoSeconds || '5');
+  const prompt = failed.prompt || buildVideoPrompt(format, motion, seconds, failed.notes || '');
+  const job = {
+    id: newId('vid'),
+    createdAt: Date.now(),
+    status: 'queued',
+    retryOf: failed.id,
+    model: failed.model || VIDEO_MODEL,
+    mode: 'keyframe',
+    size: '720P',
+    ratio: failed.ratio || '9:16',
+    seconds: seconds,
+    motionId: failed.motionId || motion.id,
+    motionName: failed.motionName || motion.name,
+    notes: failed.notes || '',
+    prompt: prompt,
+    stillUrl: failed.stillUrl,
+    stillPrompt: failed.stillPrompt || '',
+    formatId: failed.formatId || format.id,
+    formatName: failed.formatName || format.name,
+    formatIcon: failed.formatIcon || format.icon,
+    modelName: failed.modelName || '',
+    productName: failed.productName || '',
+    brand: failed.brand || '',
+    progress: 0,
+    videoId: null,
+    url: null,
+    error: null
+  };
+  state.videoJobs.push(job);
+  trimVideoJobs();
+  saveVideoJobsLS();
+  renderVideoJobs();
+  setFormStatus('videoStatus', 'Nouvelle tentative lancée. Le studio suit la tâche.', '');
+  refreshVideoActionButtons();
+  startVideoWorker();
+  toast('Nouvelle tentative lancée', 'success', 2600);
 }
 async function deleteVideoJob(id) {
   const job = findVideoJob(id);
@@ -1567,6 +1617,7 @@ async function onGlobalClick(e) {
       case 'create-video-still': await handleCreateVideoStill(); break;
       case 'create-video': handleCreateVideoJob(); break;
       case 'download-video': await downloadVideoJob(id); break;
+      case 'retry-video-job': retryVideoJob(id); break;
       case 'delete-video-job': await deleteVideoJob(id); break;
       case 'copy-video-prompt': {
         const job = findVideoJob(id);
