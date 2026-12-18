@@ -16,7 +16,9 @@ const LS = {
   settings: 'ugcads_settings',
   brief: 'ugcads_brief',
   selection: 'ugcads_selection',
-  copy: 'ugcads_copy'
+  copy: 'ugcads_copy',
+  video: 'ugcads_video',
+  videoJobs: 'ugcads_video_jobs'
 };
 
 const DEFAULT_SETTINGS = {
@@ -55,7 +57,18 @@ const state = {
   modelPhoto: null,
   productPhoto: null,
   activeTab: 'studio',
-  pickerGroup: 'ugc'
+  pickerGroup: 'ugc',
+  pickerTarget: 'image',
+  videoFormatId: 'ugc-selfie-bed',
+  videoRatio: '9:16',
+  videoMotion: 'natural',
+  videoSeconds: '5',
+  videoNotes: '',
+  videoStill: null,
+  videoStillSeq: 0,
+  videoStillLoading: false,
+  videoJobs: [],
+  videoWorkerRunning: false
 };
 
 /* ============================== OUTILS ============================== */
@@ -391,8 +404,9 @@ function minInterval() {
   const n = Number(state.settings.minIntervalMs);
   return isFinite(n) && n >= 1000 ? n : 5000;
 }
-async function acquireKey() {
-  while (!state.stopRequested) {
+async function acquireKey(shouldStop) {
+  const stopped = typeof shouldStop === 'function' ? shouldStop : () => state.stopRequested;
+  while (!stopped()) {
     const now = Date.now();
     const keys = state.apiKeys;
     if (!keys.length) throw new Error('Aucune clé API');
@@ -433,7 +447,7 @@ function parseApiError(status, text) {
   let msg = text || '';
   try {
     const j = JSON.parse(text);
-    msg = (j.error && (j.error.message || j.error)) || j.message || text;
+    msg = (j.error && (j.error.message || j.error)) || j.message || j.detail || text;
     if (typeof msg !== 'string') msg = JSON.stringify(msg);
   } catch (e) {}
   return 'HTTP ' + status + (msg ? ' — ' + String(msg).slice(0, 240) : '');
@@ -527,13 +541,17 @@ async function apiImage(prompt, opts = {}) {
   const label = opts.label || 'Image';
   const maxAttempts = opts.maxAttempts || 8;
   const refs = (opts.images || []).filter(x => typeof x === 'string' && x.length > 0);
+  const output = opts.output === 'url' ? 'url' : 'base64';
   const payload = {
     model: opts.model || state.settings.imageModel || IMAGE_MODELS[0],
     prompt: sanitize(prompt),
     size: opts.quality || state.currentQuality || '2K',
     ratio: opts.ratio || state.currentRatio || '9:16'
   };
-  if (refs.length) {
+  if (output === 'url') {
+    payload.extra_body = { response_format: 'url' };
+    if (refs.length) payload.extra_body.image = refs;
+  } else if (refs.length) {
     payload.extra_body = { image: refs, response_format: 'b64_json' };
   } else {
     payload.return_base64 = true;
@@ -558,6 +576,12 @@ async function apiImage(prompt, opts = {}) {
         const data = await res.json();
         const item = data && data.data && data.data[0];
         if (!item) throw new Error('Réponse sans image');
+        if (output === 'url') {
+          if (item.url) return item.url;
+          const err = new Error('Réponse sans URL publique');
+          err.fatal = true;
+          throw err;
+        }
         if (item.b64_json) return 'data:image/png;base64,' + item.b64_json;
         if (item.url) return item.url;
         throw new Error('Réponse sans image');
@@ -1423,6 +1447,352 @@ function formatRefs() {
 }
 
 /* ============================== CHARGEMENT DES DONNÉES ============================== */
+/* ============================== VIDÉO ============================== */
+const VIDEO_MODEL = 'agnes-video-2.5-flash';
+const VIDEO_POLL_URL = 'https://apihub.agnes-ai.com/agnesapi';
+
+function getVideoFormat() {
+  return FORMAT_BY_ID[state.videoFormatId] || FORMAT_BY_ID['ugc-selfie-bed'] || FORMATS[0];
+}
+function getVideoMotion() {
+  return VIDEO_MOTIONS.find(m => m.id === state.videoMotion) || VIDEO_MOTIONS[0];
+}
+function buildVideoPrompt(format, motion, seconds, notes) {
+  const P = [];
+  P.push('Animate the provided first frame into a short, realistic video.');
+  P.push('Start exactly from the first frame and preserve its subject, product, scene, clothing, lighting and framing.');
+  P.push('');
+  P.push('MOTION:');
+  P.push((motion && motion.prompt) ? motion.prompt : 'Natural, understated movement with a handheld feeling.');
+  if (notes && String(notes).trim()) {
+    P.push('');
+    P.push('EXTRA DIRECTION: ' + String(notes).trim());
+  }
+  P.push('');
+  P.push('CONSISTENCY RULES:');
+  const hasPerson = !!(format && (format.refs || []).includes('model'));
+  if (hasPerson) P.push('- The person must keep the exact same identity: face, hair, skin tone, body and apparent age as the first frame.');
+  P.push('- The product must keep the exact same shape, label text, colors, materials and proportions as the first frame.');
+  P.push('- Keep the scene, clothing and lighting consistent with the first frame.');
+  P.push('- No added text overlays, captions, subtitles, logos, watermarks, borders, UI elements or graphics.');
+  P.push('- No morphing, warping, identity drift, extra limbs, extra fingers or duplicated products.');
+  P.push('- Smooth, coherent motion for the entire video.');
+  P.push('- The movement should look like a real video, not a slideshow or a still with a simple zoom.');
+  P.push('- Duration: ' + String(seconds) + ' seconds.');
+  if (format && format.group === 'ugc') P.push('- Authentic UGC style: handheld phone camera feel, natural light, subtle imperfections.');
+  else P.push('- Polished commercial advertising style: steady camera, professional lighting.');
+  return P.join('\n');
+}
+function saveVideoSettingsLS() {
+  writeLS(LS.video, {
+    formatId: state.videoFormatId,
+    ratio: state.videoRatio,
+    motion: state.videoMotion,
+    seconds: state.videoSeconds,
+    notes: state.videoNotes
+  });
+}
+function saveVideoJobsLS() {
+  writeLS(LS.videoJobs, state.videoJobs);
+}
+function trimVideoJobs() {
+  const isActive = j => ['queued', 'submitting', 'processing'].includes(j.status);
+  const active = state.videoJobs.filter(isActive);
+  const inactive = state.videoJobs.filter(j => !isActive(j));
+  inactive.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const keepIds = new Set(active.map(j => j.id).concat(inactive.slice(0, 20).map(j => j.id)));
+  state.videoJobs = state.videoJobs.filter(j => keepIds.has(j.id));
+}
+function loadVideoSettingsAndJobs() {
+  const sv = readLS(LS.video, null);
+  if (sv && typeof sv === 'object') {
+    if (sv.formatId && FORMAT_BY_ID[sv.formatId]) state.videoFormatId = sv.formatId;
+    if (sv.ratio && VIDEO_RATIOS.includes(sv.ratio)) state.videoRatio = sv.ratio;
+    if (sv.motion && VIDEO_MOTIONS.some(m => m.id === sv.motion)) state.videoMotion = sv.motion;
+    if (sv.seconds && VIDEO_DURATIONS.includes(String(sv.seconds))) state.videoSeconds = String(sv.seconds);
+    if (typeof sv.notes === 'string') state.videoNotes = sv.notes;
+  }
+  const vf = getVideoFormat();
+  state.videoFormatId = vf.id;
+  if (!VIDEO_RATIOS.includes(state.videoRatio)) state.videoRatio = vf.ratio;
+  if (!VIDEO_MOTIONS.some(m => m.id === state.videoMotion)) state.videoMotion = VIDEO_MOTIONS[0].id;
+  if (!VIDEO_DURATIONS.includes(String(state.videoSeconds))) state.videoSeconds = '5';
+  saveVideoSettingsLS();
+
+  const savedJobs = readLS(LS.videoJobs, []);
+  if (Array.isArray(savedJobs)) {
+    state.videoJobs = savedJobs.filter(j => j && typeof j === 'object' && j.id).map(j => {
+      const job = { ...j };
+      if (!['queued', 'submitting', 'processing', 'completed', 'failed'].includes(job.status)) job.status = 'failed';
+      if (!job.createdAt) job.createdAt = Date.now();
+      if (job.status === 'queued' || job.status === 'submitting') {
+        job.status = 'failed';
+        job.error = "Envoi interrompu avant confirmation. Vérifie sur ton compte Agnes si une vidéo a été créée avant de relancer.";
+      }
+      if (job.status === 'processing' && !job.videoId) {
+        job.status = 'failed';
+        job.error = "Identifiant vidéo manquant.";
+      }
+      if (job.status === 'completed' && !job.url) {
+        job.status = 'failed';
+        job.error = "La vidéo est terminée mais aucune adresse n’a été reçue.";
+      }
+      job.model = job.model || VIDEO_MODEL;
+      job.progress = Number.isFinite(Number(job.progress)) ? Number(job.progress) : (job.status === 'completed' ? 100 : 0);
+      return job;
+    });
+    trimVideoJobs();
+    saveVideoJobsLS();
+  }
+}
+function findVideoJob(id) {
+  return state.videoJobs.find(j => j.id === id) || null;
+}
+function hasActiveVideoJob() {
+  return state.videoJobs.some(j => ['queued', 'submitting', 'processing'].includes(j.status));
+}
+async function apiVideoCreate(job) {
+  const payload = {
+    model: job.model || VIDEO_MODEL,
+    prompt: sanitize(job.prompt),
+    seconds: String(job.seconds),
+    mode: 'keyframe',
+    size: '720P',
+    aspect_ratio: job.ratio,
+    first_frame: job.stillUrl,
+    n: 1
+  };
+  let attempts = 0;
+  while (attempts < 5) {
+    attempts++;
+    if (!state.apiKeys.length) throw new Error('Aucune clé API');
+    const key = await acquireKey(() => false);
+    let timer = null;
+    let controller = null;
+    try {
+      controller = new AbortController();
+      timer = setTimeout(() => controller.abort(), 120000);
+      const res = await fetch(API_BASE + '/videos', {
+        method: 'POST',
+        headers: authHeaders(key),
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      const text = await res.text().catch(() => '');
+      if (res.ok) {
+        let data = null;
+        try { data = JSON.parse(text); } catch (e) {}
+        if (!data || !data.video_id) {
+          const err = new Error("L’API n’a pas renvoyé d’identifiant vidéo. Vérifie sur ton compte Agnes avant de relancer.");
+          err.fatal = true;
+          throw err;
+        }
+        return data;
+      }
+      if (res.status === 429) {
+        const ra = parseInt(res.headers.get('retry-after') || '0', 10);
+        const cd = ra > 0 ? ra * 1000 : COOLDOWN_DEFAULT_MS;
+        markKeyCooldown(key, cd);
+        log('Vidéo : 429, clé en pause ' + Math.round(cd / 1000) + 's', 'warn');
+        await sleep(1500 + attempts * 600);
+        continue;
+      }
+      let msg = parseApiError(res.status, text);
+      if (res.status >= 500) msg += " — La tâche a peut-être été créée. Vérifie sur ton compte Agnes avant de relancer.";
+      const err = new Error(msg);
+      err.fatal = true;
+      throw err;
+    } catch (e) {
+      if (e && e.fatal) throw e;
+      if (e && e.message === 'Aucune clé API') throw e;
+      if (e && e.name === 'AbortError') {
+        throw new Error("Délai dépassé à l’envoi de la vidéo. La tâche a peut-être été créée : vérifie sur ton compte Agnes avant de relancer.");
+      }
+      throw new Error((e && e.message ? e.message : 'Erreur réseau') + " — La tâche a peut-être été créée : vérifie sur ton compte Agnes avant de relancer.");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new Error("Impossible d’envoyer la vidéo (limite de débit).");
+}
+async function apiVideoPoll(job, onUpdate) {
+  const url = VIDEO_POLL_URL + '?video_id=' + encodeURIComponent(job.videoId) + '&model_name=' + encodeURIComponent(job.model || VIDEO_MODEL);
+  let lastRemoteStatus = '';
+  while (true) {
+    if (!state.apiKeys.length) throw new Error('Aucune clé API');
+    const key = await acquireKey(() => false);
+    let timer = null;
+    let controller = null;
+    try {
+      controller = new AbortController();
+      timer = setTimeout(() => controller.abort(), 120000);
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: { 'Authorization': 'Bearer ' + key },
+        signal: controller.signal
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const st = String(data.status || '');
+        const prog = Number(data.progress);
+        if (Number.isFinite(prog)) job.progress = Math.max(0, Math.min(100, prog));
+        if (st !== lastRemoteStatus) {
+          if (st) log('Vidéo ' + job.id + ' : ' + st + ' (' + Math.round(job.progress || 0) + '%)', 'api');
+          lastRemoteStatus = st;
+        }
+        if (onUpdate) onUpdate(job, data);
+        if (st === 'completed') {
+          if (!data.url) {
+            const err = new Error("Vidéo terminée mais aucune adresse reçue.");
+            err.fatal = true;
+            throw err;
+          }
+          return data;
+        }
+        if (st === 'failed') {
+          let em = "La génération vidéo a échoué.";
+          if (data.error) em = data.error.message || data.error;
+          const err = new Error(String(em));
+          err.fatal = true;
+          throw err;
+        }
+        await sleep(4500);
+        continue;
+      }
+      const text = await res.text().catch(() => '');
+      if (res.status === 429) {
+        const ra = parseInt(res.headers.get('retry-after') || '0', 10);
+        const cd = ra > 0 ? ra * 1000 : COOLDOWN_DEFAULT_MS;
+        markKeyCooldown(key, cd);
+        log('Vidéo (suivi) : 429, clé en pause ' + Math.round(cd / 1000) + 's', 'warn');
+        await sleep(2500);
+        continue;
+      }
+      if (res.status === 401 || res.status === 403) {
+        const err = new Error(parseApiError(res.status, text));
+        err.fatal = true;
+        throw err;
+      }
+      if (res.status === 404) {
+        const err = new Error("Tâche vidéo introuvable (404).");
+        err.fatal = true;
+        throw err;
+      }
+      log('Vidéo (suivi) : HTTP ' + res.status + ' — nouvelle tentative', 'warn');
+      await sleep(4500);
+    } catch (e) {
+      if (e && e.fatal) throw e;
+      if (e && e.message === 'Aucune clé API') throw e;
+      if (e && e.name === 'AbortError') {
+        log('Vidéo (suivi) : délai dépassé, nouvelle tentative', 'warn');
+        await sleep(3000);
+        continue;
+      }
+      log('Vidéo (suivi) : ' + (e && e.message ? e.message : 'erreur réseau') + ' — nouvelle tentative', 'warn');
+      await sleep(4500);
+      continue;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+async function startVideoWorker() {
+  if (state.videoWorkerRunning) return;
+  if (!state.apiKeys.length) return;
+  if (!state.videoJobs.some(j => ['queued', 'submitting', 'processing'].includes(j.status))) return;
+  state.videoWorkerRunning = true;
+  try {
+    while (true) {
+      if (!state.apiKeys.length) break;
+      const job = state.videoJobs.find(j => ['queued', 'submitting', 'processing'].includes(j.status));
+      if (!job) break;
+      if (job.status === 'queued') {
+        job.status = 'submitting';
+        job.error = null;
+        saveVideoJobsLS();
+        if (typeof updateVideoJobCard === 'function') updateVideoJobCard(job);
+        if (typeof refreshVideoActionButtons === 'function') refreshVideoActionButtons();
+        try {
+          const created = await apiVideoCreate(job);
+          job.videoId = created.video_id;
+          job.model = created.model || job.model || VIDEO_MODEL;
+          job.status = 'processing';
+          job.progress = Number.isFinite(Number(created.progress)) ? Number(created.progress) : 0;
+          job.startedAt = Date.now();
+          saveVideoJobsLS();
+          if (typeof updateVideoJobCard === 'function') updateVideoJobCard(job);
+          if (typeof refreshVideoActionButtons === 'function') refreshVideoActionButtons();
+          log('Vidéo ' + job.id + ' envoyée : ' + job.videoId, 'api');
+        } catch (e) {
+          if (e && e.message === 'Aucune clé API') {
+            job.status = 'queued';
+            saveVideoJobsLS();
+            if (typeof updateVideoJobCard === 'function') updateVideoJobCard(job);
+            break;
+          }
+          job.status = 'failed';
+          job.error = e && e.message ? e.message : "Échec de l’envoi";
+          saveVideoJobsLS();
+          if (typeof updateVideoJobCard === 'function') updateVideoJobCard(job);
+          if (typeof refreshVideoActionButtons === 'function') refreshVideoActionButtons();
+          log('Vidéo ' + job.id + ' : échec envoi — ' + job.error, 'err');
+          continue;
+        }
+      }
+      if (job.status === 'submitting') {
+        job.status = 'failed';
+        job.error = "Envoi interrompu avant confirmation. Vérifie sur ton compte Agnes si une vidéo a été créée avant de relancer.";
+        saveVideoJobsLS();
+        if (typeof updateVideoJobCard === 'function') updateVideoJobCard(job);
+        if (typeof refreshVideoActionButtons === 'function') refreshVideoActionButtons();
+        continue;
+      }
+      if (job.status === 'processing') {
+        if (!job.videoId) {
+          job.status = 'failed';
+          job.error = "Identifiant vidéo manquant.";
+          saveVideoJobsLS();
+          if (typeof updateVideoJobCard === 'function') updateVideoJobCard(job);
+          continue;
+        }
+        try {
+          const result = await apiVideoPoll(job, function (j, data) {
+            saveVideoJobsLS();
+            if (typeof updateVideoJobCard === 'function') updateVideoJobCard(j);
+          });
+          job.url = result.url;
+          job.status = 'completed';
+          job.progress = 100;
+          job.completedAt = Date.now();
+          job.error = null;
+          saveVideoJobsLS();
+          if (typeof updateVideoJobCard === 'function') updateVideoJobCard(job);
+          if (typeof refreshVideoActionButtons === 'function') refreshVideoActionButtons();
+          log('Vidéo prête : ' + job.id, 'ok');
+          toast('Vidéo prête : ' + (job.formatName || 'UGC'), 'success', 4500);
+        } catch (e) {
+          if (e && e.message === 'Aucune clé API') {
+            saveVideoJobsLS();
+            if (typeof updateVideoJobCard === 'function') updateVideoJobCard(job);
+            break;
+          }
+          job.status = 'failed';
+          job.error = e && e.message ? e.message : "Échec de la génération";
+          saveVideoJobsLS();
+          if (typeof updateVideoJobCard === 'function') updateVideoJobCard(job);
+          if (typeof refreshVideoActionButtons === 'function') refreshVideoActionButtons();
+          log('Vidéo ' + job.id + ' : échec — ' + job.error, 'err');
+          toast('Vidéo échouée : ' + job.error, 'error', 5000);
+        }
+      }
+    }
+  } finally {
+    state.videoWorkerRunning = false;
+    if (typeof refreshVideoActionButtons === 'function') refreshVideoActionButtons();
+    if (typeof updateVideoKeyWarning === 'function') updateVideoKeyWarning();
+  }
+}
+
 async function initAppData() {
   // Réglages
   const savedSettings = readLS(LS.settings, {});
@@ -1484,5 +1854,7 @@ async function initAppData() {
   }
   if (!FORMAT_BY_ID[state.currentFormat]) state.currentFormat = 'ugc-selfie-bed';
 
-  log('Studio UGC + Pub prêt. ' + state.apiKeys.length + ' clé(s), ' + state.models.length + ' modèle(s), ' + state.products.length + ' produit(s).', 'ok');
+  loadVideoSettingsAndJobs();
+
+  log('Studio UGC + Pub prêt. ' + state.apiKeys.length + ' clé(s), ' + state.models.length + ' modèle(s), ' + state.products.length + ' produit(s), ' + state.videoJobs.length + ' vidéo(s).', 'ok');
 }

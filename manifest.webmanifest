@@ -1,7 +1,7 @@
 {
   "name": "UGC + PUB — Studio",
   "short_name": "UGC + PUB",
-  "description": "Studio UGC + PUB : photos UGC et publicités statiques prêtes à poster.",
+  "description": "Studio UGC + PUB : photos UGC, publicités statiques et vidéos courtes prêtes à poster.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

@@ -583,3 +583,61 @@ const CHECKLIST = [
 ];
 
 const WHITE_LABEL_NOTE = 'Les visuels sont générés avec l’IA : vérifie les mains, les textes sur les étiquettes et la ressemblance du produit avant de les livrer ou de les publier.';
+
+/* ============================================================
+   VIDÉO — l'image de départ est générée avec un format photo,
+   puis animée en 720P avec Agnes Video 2.5 Flash (4 à 12 s).
+   ============================================================ */
+const VIDEO_RATIOS = ['9:16', '3:4', '1:1', '16:9', '4:3', '21:9'];
+const VIDEO_DURATIONS = ['4', '5', '6', '7', '8', '10', '12'];
+
+const VIDEO_MOTIONS = [
+  {
+    id: 'natural',
+    name: 'Naturel (UGC)',
+    desc: 'Mouvement discret à la main, gestes et sourires naturels.',
+    prompt: 'Subtle, natural handheld camera movement. The subject moves casually with small head movements, a relaxed expression and a small natural hand gesture while holding the product. Keep the action understated and authentic, like a real UGC clip. Avoid large camera moves.'
+  },
+  {
+    id: 'present',
+    name: 'Présentation produit',
+    desc: 'Le modèle montre et tourne doucement le produit.',
+    prompt: 'The person gently lifts the product slightly toward the camera as if presenting it, turns it a little so the label is readable, then looks back at the camera with a natural smile. A slight handheld push-in. Keep the product label and shape consistent.'
+  },
+  {
+    id: 'unbox',
+    name: 'Unboxing',
+    desc: 'Ouverture du colis, découverte et produit en main.',
+    prompt: 'Hands naturally open the packaging, lift the product out, turn it to show the label, and the person looks at it with a pleased expression. A slight push-in. Keep the packaging and product consistent with the first frame.'
+  },
+  {
+    id: 'pushin',
+    name: 'Travelling avant',
+    desc: 'Zoom cinématique doux vers le sujet.',
+    prompt: 'Slow, smooth cinematic push-in toward the subject with gentle parallax. The person makes subtle, natural movements and looks at the camera. Shallow depth of field, premium commercial feel, steady motion.'
+  },
+  {
+    id: 'lifestyle',
+    name: 'Lifestyle',
+    desc: 'Mouvement naturel du décor et du sujet.',
+    prompt: 'Smooth cinematic tracking movement with a gentle handheld feel. Natural motion in the environment (hair, fabric, leaves, light) and natural actions appropriate to the scene. The subject and the product stay consistent with the first frame.'
+  },
+  {
+    id: 'orbit',
+    name: 'Orbite produit',
+    desc: 'Rotation lente autour du produit, façon packshot.',
+    prompt: 'Product hero shot: the camera slowly orbits the product while the product stays perfectly still. Soft studio light sweeps across the packaging, with subtle realistic reflections. Do not change the label, shape, colors or position of the product.'
+  },
+  {
+    id: 'demo',
+    name: 'Démo / macro',
+    desc: 'Gros plan d’utilisation, de texture ou de détail.',
+    prompt: 'Close-up demonstration: hands use the product with natural movement (opening, applying, pouring or turning it), with a macro push-in. The label remains visible and the product stays consistent with the first frame.'
+  },
+  {
+    id: 'dolly',
+    name: 'Recul cinématique',
+    desc: 'Plan large : la caméra recule doucement et révèle le décor.',
+    prompt: 'Slow smooth pull-back revealing more of the environment, with natural subject movement and subtle parallax. Cinematic lighting, steady camera, consistent subject and product.'
+  }
+];

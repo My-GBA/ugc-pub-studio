@@ -37,8 +37,8 @@ function updateKeysBadge() {
 }
 function updateKeyWarning() {
   const el = $('keyWarning');
-  if (!el) return;
-  el.classList.toggle('hidden', state.apiKeys.length > 0 || state.activeTab !== 'studio');
+  if (el) el.classList.toggle('hidden', state.apiKeys.length > 0 || state.activeTab !== 'studio');
+  updateVideoKeyWarning();
 }
 
 function frameSeq(task) {
@@ -66,6 +66,8 @@ function switchTab(tab, opts) {
     renderEmptyState();
     renderCopyPanel();
     refreshProgressUI();
+  } else if (tab === 'video') {
+    renderVideoPanel();
   } else if (tab === 'models') {
     renderModels();
   } else if (tab === 'products') {
@@ -85,8 +87,8 @@ function switchTab(tab, opts) {
 
 /* ============================== CHIPS ============================== */
 function renderModelChips() {
-  const el = $('modelChips');
-  if (!el) return;
+  const containers = document.querySelectorAll('.model-chips');
+  if (!containers.length) return;
   const parts = [];
   parts.push('<button class="chip none ' + (!state.selectedModelId ? 'selected' : '') + '" data-action="select-model" data-id="">Aucun</button>');
   state.models.forEach(m => {
@@ -98,11 +100,12 @@ function renderModelChips() {
       '</button>');
   });
   parts.push('<button class="chip add" data-action="go-models">＋ ' + (state.models.length ? 'Gérer' : 'Créer un modèle') + '</button>');
-  el.innerHTML = parts.join('');
+  const html = parts.join('');
+  containers.forEach(el => { el.innerHTML = html; });
 }
 function renderProductChips() {
-  const el = $('productChips');
-  if (!el) return;
+  const containers = document.querySelectorAll('.product-chips');
+  if (!containers.length) return;
   const parts = [];
   parts.push('<button class="chip none ' + (!state.selectedProductId ? 'selected' : '') + '" data-action="select-product" data-id="">Aucun</button>');
   state.products.forEach(p => {
@@ -114,7 +117,8 @@ function renderProductChips() {
       '</button>');
   });
   parts.push('<button class="chip add" data-action="go-products">＋ ' + (state.products.length ? 'Gérer' : 'Créer un produit') + '</button>');
-  el.innerHTML = parts.join('');
+  const html = parts.join('');
+  containers.forEach(el => { el.innerHTML = html; });
 }
 
 /* ============================== STUDIO ============================== */
@@ -247,16 +251,22 @@ function renderProducts() {
   }).join('');
 }
 function selectModel(id) {
-  state.selectedModelId = id && state.models.some(m => m.id === id) ? id : null;
+  const next = id && state.models.some(m => m.id === id) ? id : null;
+  const changed = next !== state.selectedModelId;
+  state.selectedModelId = next;
   saveSelectionLS();
+  if (changed) invalidateVideoStill();
   renderModelChips();
   renderModels();
   renderEmptyState();
   renderPacksSelection();
 }
 function selectProduct(id) {
-  state.selectedProductId = id && state.products.some(p => p.id === id) ? id : null;
+  const next = id && state.products.some(p => p.id === id) ? id : null;
+  const changed = next !== state.selectedProductId;
+  state.selectedProductId = next;
   saveSelectionLS();
+  if (changed) invalidateVideoStill();
   renderProductChips();
   renderProducts();
   renderEmptyState();
@@ -378,6 +388,7 @@ async function onCreateModel() {
     state.models.unshift(model);
     state.selectedModelId = model.id;
     saveSelectionLS();
+    invalidateVideoStill();
     resetModelForm();
     renderModels();
     renderModelChips();
@@ -415,6 +426,7 @@ async function onCreateProduct() {
     state.products.unshift(product);
     state.selectedProductId = product.id;
     saveSelectionLS();
+    invalidateVideoStill();
     resetProductForm();
     renderProducts();
     renderProductChips();
@@ -499,6 +511,8 @@ async function validateKeysFromInput() {
     toast('Aucune clé valide.', 'error');
   }
   renderEmptyState();
+  if (typeof startVideoWorker === 'function') startVideoWorker();
+  refreshVideoActionButtons();
 }
 function openSettingsModal() {
   const imageOptions = [
@@ -524,14 +538,23 @@ function openLogModal() {
   showModal('Journal technique', body);
 }
 function openFormatPicker() {
+  state.pickerTarget = 'image';
   const current = FORMAT_BY_ID[state.currentFormat] || FORMATS[0];
   state.pickerGroup = current.group;
   showFormatPicker();
 }
+function openVideoFormatPicker() {
+  state.pickerTarget = 'video';
+  const current = getVideoFormat();
+  state.pickerGroup = current.group;
+  showFormatPicker();
+}
 function showFormatPicker() {
+  const isVideo = state.pickerTarget === 'video';
+  const selectedId = isVideo ? state.videoFormatId : state.currentFormat;
   const list = FORMATS.filter(f => f.group === state.pickerGroup);
   const options = list.map(f => {
-    const sel = f.id === state.currentFormat;
+    const sel = f.id === selectedId;
     return '<button class="format-option ' + (sel ? 'selected' : '') + '" data-action="pick-format" data-id="' + esc(f.id) + '">' +
       '<span class="fo-icon">' + f.icon + '</span>' +
       '<h3>' + esc(f.name) + '</h3>' +
@@ -542,11 +565,12 @@ function showFormatPicker() {
       (f.caution ? '<p class="fo-caution">' + esc(f.caution) + '</p>' : '') +
       '</button>';
   }).join('');
-  const body = '<div class="picker-groups">' +
+  const body = (isVideo ? '<p class="hint" style="margin-bottom:12px">Ce style sert à créer l’image de départ de la vidéo. L’image sera ensuite animée.</p>' : '') +
+    '<div class="picker-groups">' +
     '<button class="picker-group-btn ' + (state.pickerGroup === 'ugc' ? 'active' : '') + '" data-action="picker-group" data-group="ugc">UGC</button>' +
     '<button class="picker-group-btn ' + (state.pickerGroup === 'ad' ? 'active' : '') + '" data-action="picker-group" data-group="ad">Publicité</button>' +
     '</div><div class="format-options">' + options + '</div>';
-  showModal('Choisir un format', body, { modalClass: 'wide' });
+  showModal(isVideo ? 'Choisir un style de vidéo' : 'Choisir un format', body, { modalClass: 'wide' });
 }
 
 /* ============================== RÉSULTATS ============================== */
@@ -740,6 +764,363 @@ async function handleGenerateCopy() {
     renderCopyPanel();
     releaseStatus();
   }
+}
+
+/* ============================== VIDÉO — INTERFACE ============================== */
+function updateVideoKeyWarning() {
+  const el = $('videoKeyWarning');
+  if (!el) return;
+  el.classList.toggle('hidden', state.apiKeys.length > 0 || state.activeTab !== 'video');
+}
+function invalidateVideoStill() {
+  state.videoStillSeq = (state.videoStillSeq || 0) + 1;
+  if (!state.videoStill) return;
+  state.videoStill = null;
+  setFormStatus('videoStatus', '', '');
+  if (state.activeTab === 'video') {
+    renderVideoStill();
+    refreshVideoActionButtons();
+    updateVideoKeyWarning();
+  }
+}
+function ensureVideoSelectOptions() {
+  const motionSel = $('videoMotionSelect');
+  if (motionSel && motionSel.options.length === 0) {
+    motionSel.innerHTML = VIDEO_MOTIONS.map(m => '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>').join('');
+  }
+  const secSel = $('videoSecondsSelect');
+  if (secSel && secSel.options.length === 0) {
+    secSel.innerHTML = VIDEO_DURATIONS.map(s => '<option value="' + esc(s) + '">' + esc(s) + ' s</option>').join('');
+  }
+  const ratioSel = $('videoRatioSelect');
+  if (ratioSel && ratioSel.options.length === 0) {
+    const labels = {
+      '9:16': '9:16 · Reels / TikTok / Story',
+      '3:4': '3:4 · Post portrait',
+      '1:1': '1:1 · Carré',
+      '16:9': '16:9 · Paysage',
+      '4:3': '4:3 · Paysage doux',
+      '21:9': '21:9 · Bannière large'
+    };
+    ratioSel.innerHTML = VIDEO_RATIOS.map(r => '<option value="' + esc(r) + '">' + esc(labels[r] || r) + '</option>').join('');
+  }
+}
+function applyVideoStateToControls() {
+  ensureVideoSelectOptions();
+  const set = (id, val) => { const el = $(id); if (el) el.value = val; };
+  set('videoMotionSelect', state.videoMotion);
+  set('videoSecondsSelect', String(state.videoSeconds));
+  set('videoRatioSelect', state.videoRatio);
+  const notes = $('videoNotes');
+  if (notes && notes.value !== (state.videoNotes || '')) notes.value = state.videoNotes || '';
+}
+function renderVideoFormatBox() {
+  const f = getVideoFormat();
+  const box = $('videoFormatBox');
+  if (box) {
+    box.innerHTML = '<span class="fmt-icon">' + f.icon + '</span>' +
+      '<div><h3>' + esc(f.name) + '</h3><p>' + esc(f.desc) + '</p>' +
+      '<span class="fmt-badge">' + esc(f.ratio) + '</span>' +
+      '<span class="fmt-badge">' + (f.group === 'ugc' ? 'UGC' : 'Pub') + '</span>' +
+      (f.usesModel ? '<span class="fmt-badge">modèle requis</span>' : '') +
+      '</div>';
+  }
+  const caution = $('videoFormatCaution');
+  if (caution) {
+    if (f.caution) { caution.textContent = '⚠️ ' + f.caution; caution.classList.remove('hidden'); }
+    else { caution.textContent = ''; caution.classList.add('hidden'); }
+  }
+}
+function updateVideoMotionHint() {
+  const m = getVideoMotion();
+  const el = $('videoMotionHint');
+  if (el) el.textContent = m && m.desc ? m.desc : '';
+}
+function updateVideoCostHint() {
+  const el = $('videoCostHint');
+  if (!el) return;
+  const s = Number(state.videoSeconds) || 5;
+  const fmt = n => n.toFixed(2).replace('.', ',');
+  el.textContent = 'Coût indicatif : image de départ ~' + fmt(0.010) + ' $ (1K) + vidéo ' + s +
+    ' s ~' + fmt(0.025 * s) + ' $ (tarif public 720P). La vidéo Agnes Video 2.5 Flash est annoncée gratuite pour le moment : vérifie ton compte.';
+}
+function renderVideoStill() {
+  const box = $('videoStillBox');
+  const meta = $('videoStillMeta');
+  if (!box) return;
+  const still = state.videoStill;
+  if (meta) {
+    meta.textContent = still
+      ? (still.formatName + ' · ' + still.ratio + (still.modelName ? ' · ' + still.modelName : '') + (still.productName ? ' · ' + still.productName : ''))
+      : '';
+  }
+  if (!still) {
+    box.innerHTML = '<div class="video-empty">Aucune image de départ pour l’instant.<br>Choisis un style, puis clique sur « Créer l’image de départ ».</div>';
+    return;
+  }
+  box.innerHTML = '<figure class="video-still"><img src="' + esc(still.url) + '" alt="Image de départ de la vidéo">' +
+    '<figcaption>Image de départ · ' + esc(still.formatName || '') + ' · ' + esc(still.ratio || '') + '</figcaption></figure>';
+}
+function videoJobCardHtml(job) {
+  const format = FORMAT_BY_ID[job.formatId] || getVideoFormat();
+  const icon = job.formatIcon || format.icon || '';
+  const title = job.formatName || format.name || 'Vidéo';
+  const meta = [job.productName, job.seconds ? String(job.seconds) + ' s' : '', job.ratio, job.motionName]
+    .filter(Boolean).map(esc).join(' · ');
+  let media = '';
+  let actions = '';
+  const active = ['queued', 'submitting', 'processing'].includes(job.status);
+  if (job.status === 'completed' && job.url) {
+    media = '<div class="video-card-media"><video controls playsinline preload="metadata"' +
+      (job.stillUrl ? ' poster="' + esc(job.stillUrl) + '"' : '') +
+      ' src="' + esc(job.url) + '"></video></div>';
+    actions = '<div class="video-card-actions">' +
+      '<button class="btn btn-dark btn-sm" data-action="download-video" data-id="' + esc(job.id) + '">Télécharger</button>' +
+      '<button class="btn btn-ghost btn-sm" data-action="copy-video-prompt" data-id="' + esc(job.id) + '">Copier le prompt</button>' +
+      '<button class="btn btn-ghost btn-sm danger" data-action="delete-video-job" data-id="' + esc(job.id) + '">Supprimer</button>' +
+      '</div>';
+  } else if (active) {
+    const pct = Math.max(0, Math.min(100, Number(job.progress) || 0));
+    const status = job.status === 'queued' ? 'En attente…'
+      : job.status === 'submitting' ? 'Envoi de la tâche…'
+      : 'Génération en cours… ' + Math.round(pct) + '%';
+    media = '<div class="video-card-media video-card-loading" style="aspect-ratio:' + ratioCss(job.ratio) + '">' +
+      '<div class="video-progress-box">' +
+      '<div class="video-spinner"></div>' +
+      '<div class="video-status-text">' + esc(status) + '</div>' +
+      (job.status === 'processing' ? '<div class="video-progress"><div class="video-progress-bar" style="width:' + pct + '%"></div></div>' : '') +
+      '</div></div>';
+  } else {
+    media = '<div class="video-card-media video-card-error" style="aspect-ratio:' + ratioCss(job.ratio) + '">' +
+      '<div class="video-progress-box">' +
+      '<div class="video-status-text">Échec</div>' +
+      '<div class="video-error-text">' + esc(job.error || 'La génération a échoué.') + '</div>' +
+      '</div></div>';
+    actions = '<div class="video-card-actions">' +
+      '<button class="btn btn-ghost btn-sm" data-action="copy-video-prompt" data-id="' + esc(job.id) + '">Copier le prompt</button>' +
+      '<button class="btn btn-ghost btn-sm danger" data-action="delete-video-job" data-id="' + esc(job.id) + '">Supprimer</button>' +
+      '</div>';
+  }
+  return '<article class="video-card" data-job-id="' + esc(job.id) + '">' + media +
+    '<div class="video-card-body">' +
+    '<h3 class="video-card-title">' + icon + ' ' + esc(title) + '</h3>' +
+    '<div class="video-meta">' + meta + '</div>' +
+    actions +
+    '</div></article>';
+}
+function renderVideoJobsCount() {
+  const el = $('videoJobsCount');
+  if (!el) return;
+  const active = state.videoJobs.filter(j => ['queued', 'submitting', 'processing'].includes(j.status)).length;
+  const completed = state.videoJobs.filter(j => j.status === 'completed').length;
+  const parts = [];
+  if (active) parts.push(active + ' en cours');
+  if (completed) parts.push(completed + ' prête' + (completed > 1 ? 's' : ''));
+  el.textContent = parts.join(' · ') || (state.videoJobs.length ? 'aucune prête' : '');
+}
+function renderVideoJobs() {
+  const el = $('videoJobs');
+  if (!el) return;
+  renderVideoJobsCount();
+  if (!state.videoJobs.length) {
+    el.innerHTML = '<div class="empty-note" style="grid-column:1/-1">Aucune vidéo pour l’instant. Crée une image de départ, puis clique sur « Animer en vidéo ».</div>';
+    return;
+  }
+  const jobs = state.videoJobs.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  el.innerHTML = jobs.map(job => videoJobCardHtml(job)).join('');
+}
+function updateVideoJobCard(job) {
+  const el = document.querySelector('.video-card[data-job-id="' + job.id + '"]');
+  if (!el) { renderVideoJobs(); return; }
+  const wrap = document.createElement('div');
+  wrap.innerHTML = videoJobCardHtml(job);
+  if (wrap.firstElementChild) el.replaceWith(wrap.firstElementChild);
+  renderVideoJobsCount();
+  refreshVideoActionButtons();
+  if (!state.videoStillLoading) {
+    if (job.status === 'completed') {
+      setFormStatus('videoStatus', 'Vidéo prête. Télécharge-la ci-dessous ou relance-en une autre.', 'ok');
+    } else if (job.status === 'failed') {
+      setFormStatus('videoStatus', 'Vidéo échouée : ' + (job.error || 'erreur inconnue'), 'error');
+    }
+  }
+}
+function refreshVideoActionButtons() {
+  const stillBtn = $('videoStillBtn');
+  const animateBtn = $('videoAnimateBtn');
+  if (stillBtn) {
+    stillBtn.disabled = !!state.videoStillLoading;
+    stillBtn.textContent = state.videoStillLoading ? 'Création de l’image…'
+      : (state.videoStill ? 'Régénérer l’image de départ' : 'Créer l’image de départ');
+  }
+  if (animateBtn) {
+    const active = hasActiveVideoJob();
+    animateBtn.disabled = !state.videoStill || active || !state.apiKeys.length;
+    animateBtn.textContent = active ? 'Vidéo en cours…' : 'Animer en vidéo';
+  }
+}
+function renderVideoPanel() {
+  ensureVideoSelectOptions();
+  applyVideoStateToControls();
+  renderModelChips();
+  renderProductChips();
+  renderVideoFormatBox();
+  renderVideoStill();
+  renderVideoJobs();
+  updateVideoMotionHint();
+  updateVideoCostHint();
+  updateVideoKeyWarning();
+  refreshVideoActionButtons();
+}
+function buildVideoStillRequest() {
+  const format = getVideoFormat();
+  const model = getSelectedModel();
+  const product = getSelectedProduct();
+  const brief = effectiveBrief();
+  const refs = collectRefs(format, model, product);
+  let prompt = buildImagePrompt(format, Math.floor(Math.random() * 1000), model, product, brief, state.videoRatio, refs);
+  prompt += '\n\nVIDEO STARTING FRAME: This image will be used as the first frame of a short video. Keep the composition stable, the subject and product in clear view, and the pose ready to move naturally. Do not add motion blur, text, captions, logos or watermarks.';
+  return { format, model, product, refs, images: refs.map(r => r.dataUrl), prompt };
+}
+async function handleCreateVideoStill() {
+  if (state.videoStillLoading) return;
+  if (!state.apiKeys.length) { toast('Ajoute une clé API Agnes.', 'error'); openKeysModal(); return; }
+  const format = getVideoFormat();
+  const model = getSelectedModel();
+  const product = getSelectedProduct();
+  if (!product) { toast('Choisis un produit pour ce style.', 'error'); switchTab('products'); return; }
+  if (format.usesModel && !model) { toast('Choisis un modèle pour ce style.', 'error'); switchTab('models'); return; }
+  if (!VIDEO_RATIOS.includes(state.videoRatio)) state.videoRatio = format.ratio || '9:16';
+  state.stopRequested = false;
+  const mySeq = state.videoStillSeq;
+  state.videoStillLoading = true;
+  refreshVideoActionButtons();
+  setFormStatus('videoStatus', 'Création de l’image de départ…', '');
+  setStatus('Création de l’image de départ…', 'Modèle + produit → image 1K');
+  try {
+    const req = buildVideoStillRequest();
+    const url = await apiImage(req.prompt, {
+      images: req.images,
+      ratio: state.videoRatio,
+      quality: '1K',
+      output: 'url',
+      label: 'Image de départ vidéo'
+    });
+    if (mySeq !== state.videoStillSeq) {
+      setFormStatus('videoStatus', 'La sélection a changé pendant la création : l’image a été ignorée.', '');
+      toast('Sélection modifiée : image de départ ignorée', 'warn', 3200);
+      return;
+    }
+    if (!url || !/^https?:\/\//i.test(url)) throw new Error("L’API n’a pas renvoyé d’URL publique pour l’image.");
+    state.videoStill = {
+      url: url,
+      prompt: req.prompt,
+      formatId: req.format.id,
+      formatName: req.format.name,
+      ratio: state.videoRatio,
+      modelName: req.model ? req.model.name : '',
+      productName: req.product ? req.product.name : '',
+      createdAt: Date.now()
+    };
+    setFormStatus('videoStatus', 'Image de départ prête. Tu peux l’animer.', 'ok');
+    toast('Image de départ prête', 'success');
+  } catch (e) {
+    const em = e && e.message ? e.message : 'erreur inconnue';
+    setFormStatus('videoStatus', 'Erreur : ' + em, 'error');
+    log('Image de départ vidéo : ' + em, 'err');
+    toast('Création de l’image de départ impossible', 'error');
+  } finally {
+    state.videoStillLoading = false;
+    refreshVideoActionButtons();
+    renderVideoStill();
+    updateVideoCostHint();
+    releaseStatus();
+  }
+}
+function handleCreateVideoJob() {
+  if (!state.apiKeys.length) { toast('Ajoute une clé API Agnes.', 'error'); openKeysModal(); return; }
+  if (!state.videoStill) { toast('Crée d’abord l’image de départ.', 'error'); return; }
+  if (!/^https?:\/\//i.test(state.videoStill.url)) { toast('L’image de départ doit avoir une URL publique.', 'error'); return; }
+  if (hasActiveVideoJob()) { toast('Une vidéo est déjà en cours. Attends qu’elle se termine.', 'warn', 3000); return; }
+  const format = FORMAT_BY_ID[state.videoStill.formatId] || getVideoFormat();
+  const motion = getVideoMotion();
+  const seconds = String(state.videoSeconds || '5');
+  const still = state.videoStill;
+  const prompt = buildVideoPrompt(format, motion, seconds, state.videoNotes);
+  const job = {
+    id: newId('vid'),
+    createdAt: Date.now(),
+    status: 'queued',
+    model: VIDEO_MODEL,
+    mode: 'keyframe',
+    size: '720P',
+    ratio: still.ratio || state.videoRatio,
+    seconds: seconds,
+    motionId: motion.id,
+    motionName: motion.name,
+    notes: state.videoNotes || '',
+    prompt: prompt,
+    stillUrl: still.url,
+    stillPrompt: still.prompt || '',
+    formatId: format.id,
+    formatName: format.name,
+    formatIcon: format.icon,
+    modelName: still.modelName || (getSelectedModel() ? getSelectedModel().name : ''),
+    productName: still.productName || (getSelectedProduct() ? getSelectedProduct().name : ''),
+    brand: (state.brief.brand || (getSelectedProduct() ? getSelectedProduct().brand : '')) || '',
+    progress: 0,
+    videoId: null,
+    url: null,
+    error: null
+  };
+  state.videoJobs.push(job);
+  trimVideoJobs();
+  saveVideoJobsLS();
+  renderVideoJobs();
+  setFormStatus('videoStatus', 'Vidéo en cours. Le studio suit la tâche.', '');
+  refreshVideoActionButtons();
+  startVideoWorker();
+  toast('Vidéo lancée (' + seconds + ' s). Le studio suit la tâche et te prévient quand elle est prête.', 'success', 4200);
+}
+async function downloadVideoJob(id) {
+  const job = findVideoJob(id);
+  if (!job || !job.url) { toast('Vidéo indisponible.', 'error'); return; }
+  const name = slugify((job.productName || 'produit') + '-' + (job.formatId || 'video') + '-video-' + (job.id || '')) + '.mp4';
+  try {
+    const res = await fetch(job.url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const blob = await res.blob();
+    downloadBlob(blob, name);
+    toast('Vidéo téléchargée', 'success');
+  } catch (e) {
+    try {
+      const a = document.createElement('a');
+      a.href = job.url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { try { document.body.removeChild(a); } catch (er) {} }, 1200);
+      toast('Ouverture de la vidéo dans un nouvel onglet : enregistre-la depuis là.', 'warn', 4200);
+    } catch (er) {
+      toast('Téléchargement impossible. Ouvre la vidéo depuis son adresse.', 'error', 3500);
+    }
+  }
+}
+async function deleteVideoJob(id) {
+  const job = findVideoJob(id);
+  if (!job) return;
+  if (['queued', 'submitting', 'processing'].includes(job.status)) {
+    toast('Cette vidéo est encore en cours. Attends la fin avant de la supprimer.', 'warn', 3000);
+    return;
+  }
+  if (!window.confirm('Supprimer cette vidéo de l’historique ? Le fichier déjà téléchargé n’est pas affecté.')) return;
+  state.videoJobs = state.videoJobs.filter(j => j.id !== id);
+  saveVideoJobsLS();
+  renderVideoJobs();
+  refreshVideoActionButtons();
+  toast('Vidéo supprimée de l’historique', 'success', 1800);
 }
 
 /* ============================== PACKS / VENDRE ============================== */
@@ -1153,6 +1534,7 @@ async function onGlobalClick(e) {
       case 'go-sell': switchTab('sell'); break;
       case 'go-library': switchTab('library'); break;
       case 'open-format-picker': openFormatPicker(); break;
+      case 'open-video-format-picker': openVideoFormatPicker(); break;
       case 'picker-group':
         state.pickerGroup = el.dataset.group === 'ad' ? 'ad' : 'ugc';
         showFormatPicker();
@@ -1160,6 +1542,17 @@ async function onGlobalClick(e) {
       case 'pick-format': {
         const f = FORMAT_BY_ID[id];
         if (!f) break;
+        if (state.pickerTarget === 'video') {
+          state.videoFormatId = f.id;
+          state.videoRatio = VIDEO_RATIOS.includes(f.ratio) ? f.ratio : '9:16';
+          saveVideoSettingsLS();
+          invalidateVideoStill();
+          state.pickerTarget = 'image';
+          closeModal();
+          renderVideoPanel();
+          toast('Style vidéo « ' + f.name + ' » sélectionné', 'success', 1800);
+          break;
+        }
         state.currentFormat = f.id;
         state.currentRatio = f.ratio;
         saveSelectionLS();
@@ -1169,6 +1562,17 @@ async function onGlobalClick(e) {
         renderFormatCurrent();
         renderEmptyState();
         toast('Format « ' + f.name + ' » sélectionné', 'success', 1800);
+        break;
+      }
+      case 'create-video-still': await handleCreateVideoStill(); break;
+      case 'create-video': handleCreateVideoJob(); break;
+      case 'download-video': await downloadVideoJob(id); break;
+      case 'delete-video-job': await deleteVideoJob(id); break;
+      case 'copy-video-prompt': {
+        const job = findVideoJob(id);
+        if (!job) break;
+        const ok = await copyText(job.prompt || '');
+        toast(ok ? 'Prompt vidéo copié' : 'Copie impossible', ok ? 'success' : 'error', 1500);
         break;
       }
       case 'model-mode': setModelMode(el.dataset.mode); break;
@@ -1195,10 +1599,12 @@ async function onGlobalClick(e) {
         const m = state.models.find(x => x.id === id);
         if (!m) break;
         if (!window.confirm('Supprimer le modèle « ' + m.name + ' » ? Les visuels déjà générés ne changent pas.')) break;
+        const wasSelected = state.selectedModelId === id;
         await dbDel('models', id);
         state.models = state.models.filter(x => x.id !== id);
-        if (state.selectedModelId === id) state.selectedModelId = state.models.length ? state.models[0].id : null;
+        if (wasSelected) state.selectedModelId = state.models.length ? state.models[0].id : null;
         saveSelectionLS();
+        if (wasSelected) invalidateVideoStill();
         renderModels(); renderModelChips(); renderEmptyState(); renderPacksSelection();
         toast('Modèle supprimé', 'success', 1800);
         break;
@@ -1208,10 +1614,12 @@ async function onGlobalClick(e) {
         const p = state.products.find(x => x.id === id);
         if (!p) break;
         if (!window.confirm('Supprimer le produit « ' + p.name + ' » ?')) break;
+        const wasSelected = state.selectedProductId === id;
         await dbDel('products', id);
         state.products = state.products.filter(x => x.id !== id);
-        if (state.selectedProductId === id) state.selectedProductId = state.products.length ? state.products[0].id : null;
+        if (wasSelected) state.selectedProductId = state.products.length ? state.products[0].id : null;
         saveSelectionLS();
+        if (wasSelected) invalidateVideoStill();
         renderProducts(); renderProductChips(); renderEmptyState(); renderPacksSelection();
         toast('Produit supprimé', 'success', 1800);
         break;
@@ -1381,6 +1789,7 @@ async function onGlobalClick(e) {
         updateKeysBadge();
         closeModal();
         renderEmptyState();
+        refreshVideoActionButtons();
         toast('Clés effacées', 'warn', 1600);
         break;
       }
@@ -1435,6 +1844,7 @@ function bind() {
     const fn = () => {
       state.brief[briefFields[id]] = el.value;
       saveBriefLS();
+      invalidateVideoStill();
     };
     el.addEventListener('input', fn);
     if (el.tagName === 'SELECT') el.addEventListener('change', fn);
@@ -1458,6 +1868,31 @@ function bind() {
     saveSelectionLS();
     updateGenerateLabel();
     renderPacksSelection();
+  });
+  const vMotion = $('videoMotionSelect');
+  if (vMotion) vMotion.addEventListener('change', () => {
+    state.videoMotion = vMotion.value;
+    saveVideoSettingsLS();
+    updateVideoMotionHint();
+  });
+  const vSeconds = $('videoSecondsSelect');
+  if (vSeconds) vSeconds.addEventListener('change', () => {
+    state.videoSeconds = vSeconds.value;
+    saveVideoSettingsLS();
+    updateVideoCostHint();
+  });
+  const vRatio = $('videoRatioSelect');
+  if (vRatio) vRatio.addEventListener('change', () => {
+    state.videoRatio = vRatio.value;
+    saveVideoSettingsLS();
+    invalidateVideoStill();
+    updateVideoCostHint();
+    refreshVideoActionButtons();
+  });
+  const vNotes = $('videoNotes');
+  if (vNotes) vNotes.addEventListener('input', () => {
+    state.videoNotes = vNotes.value;
+    saveVideoSettingsLS();
   });
   const modelFile = $('modelPhotoInput');
   if (modelFile) modelFile.addEventListener('change', onModelFile);
@@ -1495,8 +1930,10 @@ async function init() {
   renderSell();
   renderEmptyState();
   refreshProgressUI();
+  renderVideoPanel();
   switchTab('studio', { keepScroll: true });
-  log('Interface prête. Clés : ' + state.apiKeys.length + ' · Modèles : ' + state.models.length + ' · Produits : ' + state.products.length, 'ok');
+  startVideoWorker();
+  log('Interface prête. Clés : ' + state.apiKeys.length + ' · Modèles : ' + state.models.length + ' · Produits : ' + state.products.length + ' · Vidéos : ' + state.videoJobs.length, 'ok');
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

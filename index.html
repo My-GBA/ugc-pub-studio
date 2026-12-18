@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#15170f">
-<meta name="description" content="Studio UGC + PUB : photos UGC et publicités statiques prêtes à poster. Modèles IA, produits, textes et packs.">
+<meta name="description" content="Studio UGC + PUB : photos UGC, publicités statiques et vidéos courtes prêtes à poster. Modèles IA, produits, textes et packs.">
 <title>Studio UGC + Pub — des photos qui vendent</title>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,6 +26,7 @@
 
     <nav class="main-nav" aria-label="Navigation principale">
       <button class="tab-btn active" data-tab="studio">Studio</button>
+      <button class="tab-btn" data-tab="video">Vidéo</button>
       <button class="tab-btn" data-tab="models">Modèles</button>
       <button class="tab-btn" data-tab="products">Produits</button>
       <button class="tab-btn" data-tab="packs">Packs</button>
@@ -58,7 +59,7 @@
             <h2>Le modèle</h2>
             <button class="link-btn" data-action="go-models">Créer / gérer</button>
           </div>
-          <div class="chips" id="modelChips"></div>
+          <div class="chips model-chips" id="modelChips"></div>
         </section>
 
         <section class="control-block">
@@ -67,7 +68,7 @@
             <h2>Le produit</h2>
             <button class="link-btn" data-action="go-products">Créer / gérer</button>
           </div>
-          <div class="chips" id="productChips"></div>
+          <div class="chips product-chips" id="productChips"></div>
         </section>
 
         <section class="control-block">
@@ -180,6 +181,88 @@
   </section>
 
   <!-- ============================== MODÈLES ============================== -->
+  <!-- ============================== VIDÉO ============================== -->
+  <section class="tab-panel" id="tab-video" aria-label="Vidéo">
+    <div class="page-head">
+      <h1 class="page-title">Vidéo</h1>
+      <p class="page-sub">Crée d’abord une image de départ avec ton modèle et ton produit, puis anime-la en vidéo 720P de 4 à 12 secondes. Le studio envoie la tâche, suit sa progression et te donne le fichier MP4. Le brief (marque, offre, ton) est celui du Studio. Le suivi reprend automatiquement si tu recharges la page. Le studio ne génère pas de voix off : ajoute ta voix ou ta musique dans ton app de montage.</p>
+    </div>
+    <div class="studio-layout">
+      <aside class="controls" aria-label="Réglages vidéo">
+        <div class="notice hidden" id="videoKeyWarning">
+          <strong>Clé API requise :</strong> ajoute une clé Agnes pour créer une vidéo.
+          <button class="btn btn-dark btn-sm" data-action="open-keys">Ajouter ma clé</button>
+        </div>
+        <section class="control-block">
+          <div class="control-head">
+            <span class="step-num">1</span><h2>Le modèle</h2>
+            <button class="link-btn" data-action="go-models">Créer / gérer</button>
+          </div>
+          <div class="chips model-chips" id="videoModelChips"></div>
+        </section>
+        <section class="control-block">
+          <div class="control-head">
+            <span class="step-num">2</span><h2>Le produit</h2>
+            <button class="link-btn" data-action="go-products">Créer / gérer</button>
+          </div>
+          <div class="chips product-chips" id="videoProductChips"></div>
+        </section>
+        <section class="control-block">
+          <div class="control-head">
+            <span class="step-num">3</span><h2>Le style</h2>
+            <button class="link-btn" data-action="open-video-format-picker">Changer</button>
+          </div>
+          <div id="videoFormatBox" class="format-current"></div>
+          <div id="videoFormatCaution" class="caution hidden"></div>
+        </section>
+        <section class="control-block">
+          <div class="control-head">
+            <span class="step-num">4</span><h2>Le mouvement</h2>
+          </div>
+          <label class="field"><span>Mouvement</span>
+            <select id="videoMotionSelect"></select>
+          </label>
+          <p class="hint" id="videoMotionHint"></p>
+          <div class="field-grid two">
+            <label class="field"><span>Durée</span>
+              <select id="videoSecondsSelect"></select>
+            </label>
+            <label class="field"><span>Format</span>
+              <select id="videoRatioSelect"></select>
+            </label>
+          </div>
+          <label class="field"><span>Direction libre <em>— optionnel</em></span>
+            <textarea id="videoNotes" rows="2" placeholder="ex. la personne sourit puis tourne le produit vers la caméra, caméra fixe…"></textarea>
+          </label>
+        </section>
+      </aside>
+      <div class="studio-main">
+        <section class="video-stage" aria-label="Image de départ de la vidéo">
+          <div class="video-stage-head">
+            <h2>Image de départ</h2>
+            <span class="video-stage-note" id="videoStillMeta"></span>
+          </div>
+          <div id="videoStillBox"></div>
+          <div class="video-still-actions">
+            <div class="video-action-row">
+              <button class="btn btn-primary" id="videoStillBtn" data-action="create-video-still">Créer l’image de départ</button>
+              <button class="btn btn-dark" id="videoAnimateBtn" data-action="create-video" disabled>Animer en vidéo</button>
+            </div>
+            <div class="form-status" id="videoStatus"></div>
+            <p class="hint" id="videoCostHint"></p>
+          </div>
+        </section>
+        <section class="video-results-panel" aria-label="Vidéos">
+          <div class="video-results-head">
+            <h2>Vidéos</h2>
+            <span class="pack-count" id="videoJobsCount"></span>
+          </div>
+          <div id="videoJobs" class="video-grid"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
   <section class="tab-panel" id="tab-models" aria-label="Modèles">
     <div class="page-head">
       <h1 class="page-title">Modèles</h1>
