@@ -784,3 +784,10 @@ body:not(.show-prompts) .frame-prompt{display:none}
 .video-stage .form-status{color:#a8a798}
 .video-stage .form-status.ok{color:#7dd3a8}
 .video-stage .form-status.error{color:#ff9d8c}
+
+/* Aperçu de l'image de départ : hauteur limitée pour garder les actions visibles */
+.video-still{margin-left:auto;margin-right:auto;width:auto;max-width:min(500px,100%);max-height:52vh}
+.video-still img{width:auto;max-width:100%;max-height:52vh;height:auto;object-fit:contain;margin-left:auto;margin-right:auto}
+@media (max-width:680px){
+  .video-still,.video-still img{max-height:44vh}
+}
